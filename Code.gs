@@ -207,6 +207,11 @@ function geo_(c, g) {
   }
   return o;
 }
+/** يعيد حساب البعد والحالة بالإعدادات الحالية (لو حُدّد موقع المدرسة أو تغيّر النطاق لاحقًا) */
+function relo_(c, l) {
+  if (l.lat && l.lng) { const g = geo_(c, { lat: l.lat, lng: l.lng, acc: l.acc }); if (g) { l.dist = g.dist; l.loc = g.loc; } }
+  return l;
+}
 function km_(m) { m = parseInt(m, 10) || 0; return m >= 1000 ? (m / 1000).toFixed(1) + ' كم' : m + ' م'; }
 function ensureLogHead_(sh) {
   if (sh.getLastColumn() < LOG_HEAD.length) {
@@ -485,7 +490,8 @@ function getDashboard(date) {
   date = /^\d{4}-\d{2}-\d{2}$/.test(String(date)) ? date : dStr_(new Date());
   const team = team_(me);
   const emails = team.map(function (s) { return s.email; });
-  const L = logs_(function (l) { return l.date === date && emails.indexOf(l.email) > -1; });
+  const cg = cfg_();
+  const L = logs_(function (l) { return l.date === date && emails.indexOf(l.email) > -1; }).map(function (l) { return relo_(cg, l); });
   const P = perms_(function (p) { return p.date === date && emails.indexOf(p.email) > -1 && (p.status === PST.OK || p.status === PST.PENDING); });
   const rows = team.map(function (s) {
     const mine = L.filter(function (l) { return l.email === s.email; });
@@ -573,6 +579,7 @@ function getAnalytics(ym) {
   const emails = team.map(function (s) { return s.email; });
   const rec = {};
   logs_(function (l) { return l.date.slice(0, 7) === ym && emails.indexOf(l.email) > -1; }).forEach(function (l) {
+    relo_(c, l);
     const r = (rec[l.email] = rec[l.email] || {});
     const d = (r[l.date] = r[l.date] || {});
     const g = l.lat && l.lng ? [+l.lat, +l.lng, parseInt(l.acc, 10) || 0, parseInt(l.dist, 10) || 0, l.loc] : null;
