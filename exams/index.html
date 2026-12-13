@@ -457,13 +457,34 @@ function studentRows(m){
   else{const extra=Math.min(36,Math.max(out.length+3,15))-out.length;for(let i=0;i<extra;i++)out.push({n:String(++n),ar:'',en:''})}
   return out.slice(0,36);
 }
+function trackingSheets(m){
+  const pad=rows=>{let n=rows.length;const extra=Math.min(36,Math.max(n+3,15))-n;for(let i=0;i<extra;i++)rows.push({n:String(++n),ar:'',en:''});return rows.slice(0,36)};
+  const out=[];
+  if(m.secs.includes('B')){
+    const keys=[...new Set(m.years.map(y=>y==='12D'||y==='12A'?'12':String(y)))].filter(k=>STU[k]);
+    for(const k of keys){
+      const ys=m.years.filter(y=>(y==='12D'||y==='12A'?'12':String(y))===k);
+      for(const g of STU[k]){
+        const rows=g.s.map(([en,ar],i)=>({n:String(i+1),ar,en}));
+        out.push({yar:`${yearsAr(ys)} – بنين – ${g.ar}`,yen:L(`${yearsEn(ys)} · Boys · ${g.en}`),rows:pad(rows)});
+      }
+    }
+  }
+  if(m.secs.includes('G')){
+    const keys=[...new Set(m.years.map(y=>y==='12D'||y==='12A'?'12':String(y)))];
+    for(const k of keys){const ys=m.years.filter(y=>(y==='12D'||y==='12A'?'12':String(y))===k);
+      const rows=[];for(let i=0;i<15;i++)rows.push({n:String(i+1),ar:'',en:''});
+      out.push({yar:`${yearsAr(ys)} – بنات`,yen:L(`${yearsEn(ys)} · Girls`),rows});}
+  }
+  return out;
+}
 function vals(t,e,m,name){
   const D=DT[e.d];
   const secAr=m.secs.map(s=>SEC[s]).join(' و');
   const yEn=yearsEn(m.years)+' · '+m.secs.map(s=>s==='B'?'Boys':'Girls').join(' & ');
   const du=dur(e.dur);
   return {SUBJ_AR:subjAr(e),SUBJ_EN:L(e.en),YEAR_AR:yearsAr(m.years)+' – '+secAr,YEAR_EN:L(yEn),DAY_AR:D.dar,DAY_EN:L(D.den),DATE_G:D.g,DATE_H:D.h,
-    DUR_AR:du.ar,DUR_EN:L(du.en),PERIOD_AR:e.s===1?'الأولى':'الثانية',PERIOD_EN:L('Session '+e.s),TIME:L(e.t0+' – '+e.t1),TEACHER:name,ROWS:studentRows(m)};
+    DUR_AR:du.ar,DUR_EN:L(du.en),PERIOD_AR:e.s===1?'الأولى':'الثانية',PERIOD_EN:L('Session '+e.s),TIME:L(e.t0+' – '+e.t1),TEACHER:name,ROWS:studentRows(m),SHEETS:trackingSheets(m)};
 }
 
 /* ---------- docx fill + save ---------- */
@@ -476,9 +497,8 @@ async function fill(key,v){
   const f='word/document.xml';
   let x=await z.file(f).async('string');
   if(v===BLANK)x=x.replace(/\{\{\w+\}\}\s*–\s*(?=\{\{)/g,'');
-  const si=x.indexOf('{{SAR}}');
+  const fillRows=(x,rows)=>{const si=x.indexOf('{{SAR}}');
   if(si>0){const a=Math.max(x.lastIndexOf('<w:tr>',si),x.lastIndexOf('<w:tr ',si)),b=x.indexOf('</w:tr>',si)+7,row=x.slice(a,b);
-    const rows=v.ROWS||Array.from({length:20},(_,i)=>({n:String(i+1),ar:'',en:''}));
     /* one page: shrink row height and font with the number of rows (measured: ~6600 twips of rows fit) */
     const FRONT_H=10900;const LONG=r=>r.ar.length>42,NL=rows.filter(LONG).length,N=rows.length,h=Math.min(560,Math.floor(FRONT_H/(N+NL))),sz=h>=480?24:h>=400?22:h>=340?20:h>=290?18:h>=250?16:h>=215?14:13;
     let rw=row.replace(/<w:trHeight w:val="\d+"[^>]*\/>/,`<w:trHeight w:val="${h}" w:hRule="exact"/>`).replace(/<w:sz w:val="\d+"\/><w:szCs w:val="\d+"\/>/g,`<w:sz w:val="${sz}"/><w:szCs w:val="${sz}"/>`);
@@ -491,6 +511,15 @@ async function fill(key,v){
       if(LONG(r)){const ia2=t.indexOf('{{SAR}}'),ja2=t.lastIndexOf('<w:sz w:val=',ia2);t=t.slice(0,ja2)+setSz(t.slice(ja2),Math.min(sz,14));t=t.replace(/<w:trHeight w:val="\d+" w:hRule="exact"\/>/,`<w:trHeight w:val="${h*2}" w:hRule="exact"/>`)}
       return t.replace('{{N}}',xesc(r.n)).replace('{{SAR}}',xesc(r.ar)).replace('{{SEN}}',xesc(r.en))};
     x=x.slice(0,a)+rows.map(one).join('')+x.slice(b);}
+  return x;};
+  if(key==='tracking'&&v.SHEETS&&v.SHEETS.length){
+    /* one two-sided sheet per class: repeat the whole body, each with its own class and students */
+    const bs=x.indexOf('<w:body>')+8,se=x.lastIndexOf('<w:sectPr'),body=x.slice(bs,se);
+    const parts=v.SHEETS.map((sh,i)=>{let b=fillRows(body,sh.rows).replace(/\{\{YEAR_AR\}\}/g,xesc(sh.yar)).replace(/\{\{YEAR_EN\}\}/g,xesc(sh.yen));
+      if(i>0){const p0=b.indexOf('<w:pPr>');b=b.slice(0,p0+7)+'<w:pageBreakBefore/>'+b.slice(p0+7)}
+      return b});
+    x=x.slice(0,bs)+parts.join('')+x.slice(se);
+  } else x=fillRows(x,v.ROWS||Array.from({length:20},(_,i)=>({n:String(i+1),ar:'',en:''})));
   const ai=x.indexOf('{{AS}}');
   if(ai>0&&v.AROWS){const a=Math.max(x.lastIndexOf('<w:tr>',ai),x.lastIndexOf('<w:tr ',ai)),b=x.indexOf('</w:tr>',ai)+7,row=x.slice(a,b);
     const rw=v.AROWS.length>=8?row.replace(/<w:sz w:val="19"\/>/g,'<w:sz w:val="17"/>').replace(/<w:szCs w:val="19"\/>/g,'<w:szCs w:val="17"/>'):row;
